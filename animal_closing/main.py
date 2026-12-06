@@ -1,0 +1,530 @@
+import random
+from data.creatures import INSECTS, FISH, SEA_CREATURES
+from data.items import ITEMS
+from data.villagers import (
+    ALL_VILLAGERS,
+    GREETINGS,
+    EXTRA_DIALOGUES,
+    TALK_REPLIES,
+    RESPONSE_C,
+    DAISY_MAE_GREETING,
+)
+
+# ==========================================
+# 1. 초기 상태 및 시간 데이터 설정
+# ==========================================
+DAYS = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
+TIMES = ["오전", "오후"]
+
+# 1,000벨 이상 가구/옷 선물 후보 목록
+HIGH_VALUE_RETURN_GIFTS = [
+    "도트 소파",
+    "원목 테이블",
+    "체크무늬 원피스",
+    "트렌치코트",
+    "스노우볼",
+]
+
+game_state = {
+    "village_name": "",
+    "player_name": "",
+    "bells": 5000,  # 초기 소지금
+    "loan": 1000000,  # 너굴 대출금
+    "quarter_reward_given": False,  # 1/4 상환 주민 추가 여부
+    "full_reward_given": False,  # 전액 상환 주민 추가 여부
+    "villagers": [],  # 현재 마을 주민 리스트
+    "talk_counts": {},  # 주민별 대화 횟수
+    "affinity": {},  # 주민별 친밀도 ("상" / "하")
+    "inventory": [],  # 인벤토리 (채집물, 아이템 등)
+    "turnip_count": 0,  # 보유 중인 무 개수
+    "turnip_prices": [],  # 12개 시점(월 오전 ~ 토 오후) 무값 그래프
+    "time_index": 0,  # 0(월요일 오전) ~ 13(일요일 오후) 총 14타임
+    "week_count": 1,  # 경과 주차
+}
+
+# ==========================================
+# 2. 사용자 정의 함수 (기능별 모듈화)
+# ==========================================
+
+
+def get_current_time_str():
+    """현재 주차, 요일, 오전/오후를 문자열로 반환"""
+    day = DAYS[game_state["time_index"] // 2]
+    period = TIMES[game_state["time_index"] % 2]
+    return f"{game_state['week_count']}주차 {day} {period}"
+
+
+def generate_turnip_graph(base_price):
+    """월요일 오전(index 0) ~ 토요일 오후(index 11)까지 12개 시점 무값 그래프 생성"""
+    graph = []
+    current = base_price
+    for _ in range(12):
+        # 급등/변동 패턴 반영
+        change_rate = random.choice([-0.25, -0.1, 0.05, 0.2, 0.45, 0.8])
+        next_price = max(30, int(current * (1 + change_rate)))
+        graph.append(next_price)
+        current = next_price
+    return graph
+
+
+def get_current_turnip_price():
+    """현재 시점의 너굴상점 무 판매가 반환 (월 오전~토 오후: 0~11)"""
+    if 0 <= game_state["time_index"] <= 11 and game_state["turnip_prices"]:
+        return game_state["turnip_prices"][game_state["time_index"]]
+    return None
+
+
+def check_turnip_rot_on_week_rollover():
+    """일주일이 지나 새로운 주(일요일 오전 이후 또는 새 주 진입)가 될 때 무 썩음 처리"""
+    if game_state["turnip_count"] > 0:
+        rotten = game_state["turnip_count"]
+        game_state["turnip_count"] = 0
+        print(f"\n🥀 {rotten}개의 무가 썩어서 버려졌습니다")
+
+
+def advance_time():
+    """'저장하기' 입력 시 다음 타임으로 시간 이동 (14타임 경과 시 1주 경과)"""
+    prev_index = game_state["time_index"]
+    next_index = (prev_index + 1) % 14
+
+    # 토요일 오후(11) -> 일요일 오전(12)으로 넘어갈 때 무 썩음 판정 (1주 경과 시점)
+    if prev_index == 11 and next_index == 12:
+        check_turnip_rot_on_week_rollover()
+
+    # 일요일 오후(13) -> 월요일 오전(0)으로 넘어갈 때 주차 증가
+    if prev_index == 13 and next_index == 0:
+        game_state["week_count"] += 1
+
+    game_state["time_index"] = next_index
+    print(
+        f"\n💾 저장이 완료되었습니다! 시간이 흘러 현재는 [{get_current_time_str()}] 입니다."
+    )
+
+    # 현재 무값 그래프가 있다면 간단히 안내
+    current_price = get_current_turnip_price()
+    if current_price is not None:
+        print(f"📈 현재 너굴상점 무 시세: {current_price}벨")
+
+
+def update_affinity_after_talk(villager):
+    """대화 횟수 2회 이상 시 친밀도를 '상'으로 승급"""
+    count = game_state["talk_counts"].get(villager, 0) + 1
+    game_state["talk_counts"][villager] = count
+
+    if count >= 2 and game_state["affinity"].get(villager) != "상":
+        game_state["affinity"][villager] = "상"
+        print(
+            f"💖 {villager}님과 {count}번 대화하여 친밀도가 [하]에서 [상]으로 올라갔습니다! 이제 선물 주기(B)가 가능합니다!"
+        )
+
+
+def add_random_villagers(count):
+    """중복되지 않게 새로운 동물 주민을 마을에 영입하고 초기 친밀도('하') 설정"""
+    available = [v for v in ALL_VILLAGERS.keys() if v not in game_state["villagers"]]
+    if not available:
+        print("더 이상 새로 올 수 있는 주민이 없습니다.")
+        return
+
+    new_comers = random.sample(available, min(count, len(available)))
+    game_state["villagers"].extend(new_comers)
+    for villager in new_comers:
+        game_state["affinity"][villager] = "하"
+        game_state["talk_counts"][villager] = 0
+    print(
+        f"\n🎉 새로운 주민이 왔습니다! [{', '.join(new_comers)}] 주민이 이사를 왔어요!"
+    )
+
+
+def init_game():
+    """게임 시작 초기 세팅"""
+    print("=" * 50)
+    print("🌿 모여봐요 은정의 숲에 오신 것을 환영합니다! 🌿")
+    print("=" * 50)
+
+    game_state["village_name"] = input("마을 이름을 정해주세요: ").strip()
+    game_state["player_name"] = input("마을 주인(당신)의 이름을 정해주세요: ").strip()
+
+    print(
+        f"\n[{game_state['village_name']}] 마을의 대표 {game_state['player_name']}님, 환영합니다!"
+    )
+    add_random_villagers(2)
+
+    print("\n🦝 너굴: 안녕하신가, 구리! 이주 패키지로 멋진 집을 지어주겠다구리!")
+    print(
+        f"🦝 너굴: 집값 대출금은 총 {game_state['loan']}벨이다구리! 천천히 갚아나가면 된다구리!"
+    )
+    print(
+        f"💰 현재 보유 벨: {game_state['bells']}벨 | 현재 시간: {get_current_time_str()}"
+    )
+
+
+def talk_activity():
+    """주민 및 무파니와의 대화 활동"""
+    current_villagers = ", ".join(game_state["villagers"])
+    print(f"\n누구와 대화를 하고 싶나요? ({current_villagers} / 무파니)")
+    target = input("이름 입력: ").strip()
+
+    # 무파니 선택 시 (일요일 오전 = time_index 12)
+    if target == "무파니":
+        if game_state["time_index"] == 12:
+            # 일요일 오전에 새 주 무파니 방문 시 이전 주에 남은 무가 있다면 부패 처리
+            check_turnip_rot_on_week_rollover()
+
+            today_price = random.randint(90, 110)
+            print("\n🐗 무파니: " + DAISY_MAE_GREETING.format(price=today_price))
+            max_bundles = game_state["bells"] // (today_price * 10)
+            print(
+                f"💡 현재 보유 벨({game_state['bells']}벨)로 최대 {max_bundles * 10}개({max_bundles}묶음)까지 살 수 있어요."
+            )
+
+            buy_choice = input("무를 구매하시겠습니까? (네 / 아니오): ").strip()
+            if buy_choice == "네":
+                try:
+                    qty = int(
+                        input(
+                            "몇 개를 구매하시겠습니까? (10단위 숫자 입력, 예: 10, 20): "
+                        )
+                    )
+                    if qty > 0 and qty % 10 == 0:
+                        total_cost = qty * today_price
+                        if game_state["bells"] >= total_cost:
+                            game_state["bells"] -= total_cost
+                            game_state["turnip_count"] += qty
+                            # 12개 시점 무값 그래프 생성
+                            game_state["turnip_prices"] = generate_turnip_graph(
+                                today_price
+                            )
+                            print(
+                                f"🐗 무파니: 고마워요! 무 {qty}개를 샀어요. (남은 벨: {game_state['bells']}벨)"
+                            )
+                            print(
+                                "📊 이번 주(월 오전 ~ 토 오후) 12개 시점 무값 그래프가 생성되었습니다!"
+                            )
+                        else:
+                            print("🐗 무파니: 앗, 벨이 부족한 것 같아요~")
+                    else:
+                        print("🐗 무파니: 무는 10개 단위로만 살 수 있어요~")
+                except ValueError:
+                    print("숫자로 정확히 입력해주세요.")
+        else:
+            print(
+                "\n오늘은 무파니가 안왔습니다. (무파니는 일요일 오전에만 찾아옵니다!)"
+            )
+        return
+
+    # 일반 주민 선택 시
+    if target in game_state["villagers"]:
+        personality = ALL_VILLAGERS[target]
+        current_affinity = game_state["affinity"].get(target, "하")
+        extra_line = random.choice(EXTRA_DIALOGUES[personality])
+
+        print(
+            f"\n💬 {target} (친밀도: {current_affinity} | 대화횟수: {game_state['talk_counts'].get(target, 0)}회): {GREETINGS[personality]}"
+        )
+        print(f'💬 {target}: "{extra_line}"')
+
+        print("\n[나에게 할 수 있는 선택지]")
+        print("A. 직접 말 걸기")
+        if current_affinity == "상":
+            print("B. 선물 주기 ('이거 가질래?')")
+        print("C. 기분 좋게 작별 인사하기")
+
+        valid_choices = ["A", "B", "C"] if current_affinity == "상" else ["A", "C"]
+        choice = input(f"선택 ({' / '.join(valid_choices)}): ").strip().upper()
+
+        if choice == "A":
+            player_message = input(
+                f"{game_state['player_name']}님이 할 말을 입력하세요: "
+            ).strip()
+            if not player_message:
+                player_message = "안녕!"
+            print(f"🗣️ {game_state['player_name']}: \"{player_message}\"")
+            reply_template = TALK_REPLIES.get(
+                personality, '"{msg}"라고 했구나! 고마워~'
+            )
+            print(f"💬 {target}: " + reply_template.format(msg=player_message))
+            update_affinity_after_talk(target)
+
+        elif choice == "B" and current_affinity == "상":
+            if not game_state["inventory"]:
+                print(
+                    "🎒 인벤토리에 줄 수 있는 선물이 없습니다! 상점에서 물건을 사거나 채집을 해보세요."
+                )
+            else:
+                print(f"🎒 현재 인벤토리: {game_state['inventory']}")
+                gift = input("어떤 선물을 줄까요?: ").strip()
+                if gift in game_state["inventory"]:
+                    gift_price = ITEMS.get(gift, 0)
+                    game_state["inventory"].remove(gift)
+                    print(
+                        f"🎁 {game_state['player_name']}: 이거 가질래? ({gift} 전달 완료!)"
+                    )
+                    print(
+                        f"💖 {target}: 우와, 정말 나 주는 거야?! 너무 고마워, 소중히 간직할게!"
+                    )
+
+                    # 1,000벨 이상 선물 시 주민이 가구 또는 옷을 답례로 선물
+                    if gift_price >= 1000:
+                        return_gift = random.choice(HIGH_VALUE_RETURN_GIFTS)
+                        game_state["inventory"].append(return_gift)
+                        print(
+                            f"🎀 {target}: 이렇게 근사한 선물({gift_price}벨)을 주다니 감동이야! 답례로 [{return_gift}]을(를) 줄게!"
+                        )
+                        print(f"🎒 인벤토리에 [{return_gift}]이(가) 추가되었습니다!")
+                else:
+                    print("인벤토리에 없는 물건입니다.")
+
+        elif choice == "C":
+            print(f"🗣️ {game_state['player_name']}: {RESPONSE_C}")
+            update_affinity_after_talk(target)
+
+        else:
+            print("선택할 수 없는 항목입니다.")
+    else:
+        print("우리 마을에 없는 주민입니다.")
+
+
+def catch_one(category):
+    """선택한 카테고리(곤충, 물고기, 해산물)에서 1마리 채집"""
+    if category == "곤충":
+        caught = random.choice(list(INSECTS.keys()))
+        print(f"🦋 앗! 잠자리채로 [{caught}]을(를) 잡았다!")
+        game_state["inventory"].append(caught)
+    elif category == "물고기":
+        caught = random.choice(list(FISH.keys()))
+        print(f"🎣 낚싯대를 당겨 [{caught}]을(를) 낚았다!")
+        game_state["inventory"].append(caught)
+    elif category == "해산물":
+        caught = random.choice(list(SEA_CREATURES.keys()))
+        print(f"🤿 잠수해서 [{caught}]을(를) 잡았다!")
+        game_state["inventory"].append(caught)
+
+
+def gather_activity():
+    """곤충, 물고기, 해산물 채집 활동 (연속 채집 지원)"""
+    print("\n어떤 채집을 하시겠습니까? (곤충, 물고기, 해산물)")
+    category = input("선택: ").strip()
+
+    if category not in ["곤충", "물고기", "해산물"]:
+        print("올바른 채집 종류(곤충, 물고기, 해산물)를 입력해주세요.")
+        return
+
+    while True:
+        catch_one(category)
+        cont = input(f"{category} 채집을 이어나가시겠습니까? (예 / 아니오): ").strip()
+        if cont != "예":
+            print(f"{category} 채집을 마칩니다.")
+            break
+
+
+def get_item_sell_price(item_name):
+    """아이템의 판매 가격 조회 (채집물은 원가, 상점 물품은 50%)"""
+    if item_name in INSECTS:
+        return INSECTS[item_name]
+    if item_name in FISH:
+        return FISH[item_name]
+    if item_name in SEA_CREATURES:
+        return SEA_CREATURES[item_name]
+    if item_name in ITEMS:
+        return ITEMS[item_name] // 2
+    return 0
+
+
+def print_turnip_chart():
+    """12개 시점 무 주식 그래프 출력"""
+    if not game_state["turnip_prices"]:
+        print(
+            "🦝 콩돌&밤돌: 아직 무값이 정해지지 않았습니다구리! (일요일 오전에 무파니에게 무를 구매해보세요!)"
+        )
+        return
+
+    print("\n📈 [일주일 12개 시점 무 주식 시세 그래프]")
+    for idx, price in enumerate(game_state["turnip_prices"]):
+        day = DAYS[idx // 2]
+        period = TIMES[idx % 2]
+        marker = " ◀ 현재 시점" if idx == game_state["time_index"] else ""
+        bar = "■" * max(1, price // 15)
+        print(f"{day} {period}: {price:3d}벨 | {bar}{marker}")
+
+
+def nook_shop_activity():
+    """너굴상점 판매, 구매, 무값확인 및 연속 이용 루프"""
+    while True:
+        print(
+            "\n🦝 콩돌&밤돌: 어서오세요, 너굴상점입니다구리! 무엇을 도와드릴까요? (판매 / 구매 / 무값확인)"
+        )
+        action = input("선택: ").strip()
+
+        if action == "판매":
+            current_turnip_price = get_current_turnip_price()
+            sell_options = list(game_state["inventory"])
+            if game_state["turnip_count"] > 0 and current_turnip_price is not None:
+                sell_options.append(
+                    f"무({game_state['turnip_count']}개, 개당 {current_turnip_price}벨)"
+                )
+
+            if not sell_options:
+                print("🦝 콩돌&밤돌: 판매할 수 있는 물건이 인벤토리에 없습니다구리!")
+            else:
+                items_str = ", ".join(sell_options)
+                print(f"무엇을 판매하시겠습니까? ({items_str}) [전체 판매: 모두]")
+                sell_target = input("판매할 물건 이름 (또는 '모두'): ").strip()
+
+                if sell_target == "모두":
+                    total_earned = sum(
+                        get_item_sell_price(item) for item in game_state["inventory"]
+                    )
+                    sold_count = len(game_state["inventory"])
+                    game_state["inventory"].clear()
+
+                    turnip_earned = 0
+                    sold_turnips = 0
+                    if (
+                        game_state["turnip_count"] > 0
+                        and current_turnip_price is not None
+                    ):
+                        sold_turnips = game_state["turnip_count"]
+                        turnip_earned = sold_turnips * current_turnip_price
+                        game_state["turnip_count"] = 0
+
+                    grand_total = total_earned + turnip_earned
+                    game_state["bells"] += grand_total
+                    print(
+                        f"💰 물건 {sold_count}개 및 무 {sold_turnips}개를 모두 판매하여 {grand_total}벨을 벌었습니다! "
+                        f"(현재 보유 벨: {game_state['bells']}벨)"
+                    )
+
+                elif sell_target == "무":
+                    if game_state["turnip_count"] <= 0:
+                        print("🦝 콩돌&밤돌: 가지고 계신 무가 없습니다구리!")
+                    elif current_turnip_price is None:
+                        print(
+                            "🦝 콩돌&밤돌: 오늘은 무를 매입하지 않는 날입니다구리! (월요일 오전 ~ 토요일 오후 판매 가능)"
+                        )
+                    else:
+                        earned = game_state["turnip_count"] * current_turnip_price
+                        count = game_state["turnip_count"]
+                        game_state["turnip_count"] = 0
+                        game_state["bells"] += earned
+                        print(
+                            f"💰 무 {count}개를 개당 {current_turnip_price}벨에 판매하여 {earned}벨을 벌었습니다! (현재 보유 벨: {game_state['bells']}벨)"
+                        )
+
+                elif sell_target in game_state["inventory"]:
+                    price = get_item_sell_price(sell_target)
+                    game_state["inventory"].remove(sell_target)
+                    game_state["bells"] += price
+                    print(
+                        f"💰 [{sell_target}]을(를) {price}벨에 판매했습니다! (현재 보유 벨: {game_state['bells']}벨)"
+                    )
+                else:
+                    print("인벤토리에 해당 물건이 없습니다.")
+
+        elif action == "구매":
+            print("\n[너굴상점 판매 목록]")
+            for item, price in ITEMS.items():
+                print(f"- {item}: {price}벨")
+
+            buy_target = input("\n구매할 물건 이름을 입력하세요: ").strip()
+            if buy_target in ITEMS:
+                price = ITEMS[buy_target]
+                if game_state["bells"] >= price:
+                    game_state["bells"] -= price
+                    game_state["inventory"].append(buy_target)
+                    print(
+                        f"🛍️ [{buy_target}]을(를) 구매하여 인벤토리에 넣었습니다! (남은 벨: {game_state['bells']}벨)"
+                    )
+                else:
+                    print("🦝 콩돌&밤돌: 손님, 벨이 부족합니다구리!")
+            else:
+                print("상점에 없는 물건입니다.")
+
+        elif action == "무값확인":
+            print_turnip_chart()
+
+        else:
+            print("올바른 메뉴(판매, 구매, 무값확인)를 선택해주세요.")
+
+        more = input("다른거 또 필요하신거 있으신가요? (예 / 아니오): ").strip()
+        if more != "예":
+            print("🦝 콩돌&밤돌: 또 놀러오세요구리!")
+            break
+
+
+def repay_loan_activity():
+    """대출 상환 및 조건 달성 시 주민 추가 로직"""
+    if game_state["loan"] <= 0:
+        print("\n🎉 이미 모든 대출금을 다 갚으셨습니다!")
+        return
+
+    print(
+        f"\n🏦 현재 남은 대출금: {game_state['loan']}벨 | 보유 벨: {game_state['bells']}벨"
+    )
+    try:
+        amount = int(input("얼마를 상환하시겠습니까?: "))
+        if amount <= 0 or amount > game_state["bells"]:
+            print("보유한 벨 범위 내에서 올바른 금액을 입력해주세요.")
+            return
+
+        pay = min(amount, game_state["loan"])
+        game_state["bells"] -= pay
+        game_state["loan"] -= pay
+        print(f"💸 {pay}벨을 상환했습니다! 남은 대출금: {game_state['loan']}벨")
+
+        # 대출 1/4 이상 상환 체크 (잔여 대출 750,000벨 이하)
+        if game_state["loan"] <= 750000 and not game_state["quarter_reward_given"]:
+            game_state["quarter_reward_given"] = True
+            print("\n🎊 축하합니다! 대출금의 1/4을 상환하여 마을이 발전했습니다!")
+            add_random_villagers(3)
+
+        # 대출 전액 상환 체크 (잔여 대출 0벨)
+        if game_state["loan"] == 0 and not game_state["full_reward_given"]:
+            game_state["full_reward_given"] = True
+            print("\n🏆 대단합니다! 모든 대출금을 완납하셨습니다!")
+            add_random_villagers(5)
+
+    except ValueError:
+        print("숫자만 입력해주세요.")
+
+
+# ==========================================
+# 3. 메인 게임 루프
+# ==========================================
+def main():
+    init_game()
+
+    while True:
+        print("\n" + "-" * 50)
+        print(
+            f"🕒 시간: {get_current_time_str()} | 💰 벨: {game_state['bells']}벨 | 🏦 대출잔액: {game_state['loan']}벨"
+        )
+        print(
+            f"🎒 인벤토리: {game_state['inventory']} (보유 무: {game_state['turnip_count']}개)"
+        )
+        print("[선택 가능 활동: 대화 / 채집 / 너굴상점 / 대출상환 / 저장하기 / 종료]")
+
+        activity = input("이제 어떤 활동을 즐기고 싶어?: ").strip()
+
+        if activity == "대화":
+            talk_activity()
+        elif activity == "채집":
+            gather_activity()
+        elif activity == "너굴상점":
+            nook_shop_activity()
+        elif activity == "대출상환":
+            repay_loan_activity()
+        elif activity == "저장하기":
+            advance_time()
+        elif activity == "종료":
+            print(
+                f"\n👋 [{game_state['village_name']}] 마을에서의 힐링 라이프를 종료합니다. 안녕히 가세요!"
+            )
+            break
+        else:
+            print(
+                "안내된 활동(대화, 채집, 너굴상점, 대출상환, 저장하기, 종료) 중에서 입력해주세요."
+            )
+
+
+if __name__ == "__main__":
+    main()

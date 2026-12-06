@@ -1,0 +1,8 @@
+setup.py
+school/__init__.py
+school/course.py
+school/student.py
+school.egg-info/PKG-INFO
+school.egg-info/SOURCES.txt
+school.egg-info/dependency_links.txt
+school.egg-info/top_level.txt
