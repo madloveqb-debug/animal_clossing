@@ -235,11 +235,48 @@ def visit_activity():
 
 
 def init_game():
-    """게임 시작 초기 세팅"""
+    """게임 시작 초기 세팅 (저장된 마을 불러오기 또는 새 마을 시작)"""
     print("=" * 50)
     print("🌿 모여봐요 은정의 숲에 오신 것을 환영합니다! 🌿")
     print("=" * 50)
 
+    saved = list_saved_villages()
+    if saved:
+        print("\n📂 [저장된 마을 목록]")
+        for idx, (_, data, _) in enumerate(saved, start=1):
+            v_name = data.get("village_name", "이름없음")
+            p_name = data.get("player_name", "대표")
+            bells = data.get("bells", 0)
+            loan = data.get("loan", 0)
+            print(
+                f"{idx}. [{v_name}] 마을 (대표: {p_name} | 벨: {bells}벨 | 대출잔액: {loan}벨)"
+            )
+
+        load_choice = input(
+            "\n저장된 마을을 불러와서 이어하시겠습니까? (예 / 아니오): "
+        ).strip()
+        if load_choice == "예":
+            try:
+                sel = int(input("불러올 마을 번호를 입력하세요: ").strip())
+                if 1 <= sel <= len(saved):
+                    _, loaded_data, _ = saved[sel - 1]
+                    # 이전 버전에 없던 키가 있어도 안전하도록 기본값 유지하며 덮어쓰기
+                    game_state.update(loaded_data)
+                    game_state["visiting_village"] = None
+                    print(
+                        f"\n🏡 [{game_state['village_name']}] 마을 데이터를 성공적으로 불러왔습니다! "
+                        f"대표 {game_state['player_name']}님, 다시 오신 것을 환영합니다!"
+                    )
+                    print(
+                        f"💰 보유 벨: {game_state['bells']}벨 | 남은 대출금: {game_state['loan']}벨 | 현재 시간: {get_current_time_str()}"
+                    )
+                    return
+                else:
+                    print("올바른 번호가 아니어서 새 마을을 시작합니다.")
+            except ValueError:
+                print("숫자가 아니어서 새 마을을 시작합니다.")
+
+    # 새 마을 시작
     game_state["village_name"] = input("마을 이름을 정해주세요: ").strip()
     game_state["player_name"] = input("마을 주인(당신)의 이름을 정해주세요: ").strip()
 

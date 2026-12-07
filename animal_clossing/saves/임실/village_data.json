@@ -1,21 +1,21 @@
 {
-  "village_name": "종료",
-  "player_name": "종료",
+  "village_name": "임실",
+  "player_name": "뭘봐",
   "bells": 5000,
   "loan": 1000000,
   "quarter_reward_given": false,
   "full_reward_given": false,
   "villagers": [
-    "마르티",
-    "사이다"
+    "리처드",
+    "글루민"
   ],
   "talk_counts": {
-    "마르티": 0,
-    "사이다": 0
+    "리처드": 0,
+    "글루민": 0
   },
   "affinity": {
-    "마르티": "하",
-    "사이다": "하"
+    "리처드": "하",
+    "글루민": "하"
   },
   "inventory": [],
   "turnip_count": 0,
