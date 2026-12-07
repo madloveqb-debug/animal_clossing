@@ -1,3 +1,5 @@
+import json
+import os
 import random
 from data.creatures import INSECTS, FISH, SEA_CREATURES
 from data.items import ITEMS
@@ -11,10 +13,11 @@ from data.villagers import (
 )
 
 # ==========================================
-# 1. 초기 상태 및 시간 데이터 설정
+# 1. 초기 상태 및 시간/저장 데이터 설정
 # ==========================================
 DAYS = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
 TIMES = ["오전", "오후"]
+SAVES_DIR = os.path.join(os.path.dirname(__file__), "saves")
 
 # 1,000벨 이상 가구/옷 선물 후보 목록
 HIGH_VALUE_RETURN_GIFTS = [
@@ -40,6 +43,8 @@ game_state = {
     "turnip_prices": [],  # 12개 시점(월 오전 ~ 토 오후) 무값 그래프
     "time_index": 0,  # 0(월요일 오전) ~ 13(일요일 오후) 총 14타임
     "week_count": 1,  # 경과 주차
+    "visitors": [],  # 우리 마을에 놀러 온 방문객 이름 목록
+    "visiting_village": None,  # 현재 다른 마을에 놀러 간 상태라면 대상 마을 이름
 }
 
 # ==========================================
@@ -59,7 +64,6 @@ def generate_turnip_graph(base_price):
     graph = []
     current = base_price
     for _ in range(12):
-        # 급등/변동 패턴 반영
         change_rate = random.choice([-0.25, -0.1, 0.05, 0.2, 0.45, 0.8])
         next_price = max(30, int(current * (1 + change_rate)))
         graph.append(next_price)
@@ -87,11 +91,9 @@ def advance_time():
     prev_index = game_state["time_index"]
     next_index = (prev_index + 1) % 14
 
-    # 토요일 오후(11) -> 일요일 오전(12)으로 넘어갈 때 무 썩음 판정 (1주 경과 시점)
     if prev_index == 11 and next_index == 12:
         check_turnip_rot_on_week_rollover()
 
-    # 일요일 오후(13) -> 월요일 오전(0)으로 넘어갈 때 주차 증가
     if prev_index == 13 and next_index == 0:
         game_state["week_count"] += 1
 
@@ -100,7 +102,6 @@ def advance_time():
         f"\n💾 저장이 완료되었습니다! 시간이 흘러 현재는 [{get_current_time_str()}] 입니다."
     )
 
-    # 현재 무값 그래프가 있다면 간단히 안내
     current_price = get_current_turnip_price()
     if current_price is not None:
         print(f"📈 현재 너굴상점 무 시세: {current_price}벨")
@@ -135,6 +136,104 @@ def add_random_villagers(count):
     )
 
 
+def save_village_folder():
+    """종료 시 현재 마을 이름으로 폴더를 생성하고 마을 상태(JSON) 저장"""
+    safe_village = "".join(
+        c for c in game_state["village_name"] if c.isalnum() or c in (" ", "_", "-")
+    ).strip()
+    if not safe_village:
+        safe_village = "이름없는마을"
+
+    village_dir = os.path.join(SAVES_DIR, safe_village)
+    os.makedirs(village_dir, exist_ok=True)
+
+    save_path = os.path.join(village_dir, "village_data.json")
+    with open(save_path, "w", encoding="utf-8") as f:
+        json.dump(game_state, f, ensure_ascii=False, indent=2)
+
+    print(f"📁 마을 폴더가 생성되고 저장되었습니다: {village_dir}")
+
+
+def list_saved_villages():
+    """saves 폴더 안의 저장된 다른 마을 목록 반환"""
+    if not os.path.exists(SAVES_DIR):
+        return []
+
+    villages = []
+    for folder_name in sorted(os.listdir(SAVES_DIR)):
+        data_path = os.path.join(SAVES_DIR, folder_name, "village_data.json")
+        if os.path.isfile(data_path):
+            try:
+                with open(data_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                villages.append((folder_name, data, data_path))
+            except (json.JSONDecodeError, OSError):
+                continue
+    return villages
+
+
+def visit_activity():
+    """다른 마을로 놀러가기 또는 다른 마을 플레이어를 내 마을로 놀러오게 하기"""
+    saved = list_saved_villages()
+    other_villages = [
+        (folder, data, path)
+        for folder, data, path in saved
+        if data.get("village_name") != game_state["village_name"]
+    ]
+
+    if not other_villages:
+        print(
+            "\n✈️ 아직 함께 연결된 다른 마을 저장 폴더가 없습니다! (다른 사람의 마을 폴더를 saves/ 아래에 넣고 종료해 보세요.)"
+        )
+        return
+
+    print("\n✈️ [연결 가능한 다른 마을 목록]")
+    for idx, (_, data, _) in enumerate(other_villages, start=1):
+        v_name = data.get("village_name", "이름없음")
+        p_name = data.get("player_name", "대표")
+        print(f"{idx}. [{v_name}] 마을 (대표: {p_name})")
+
+    mode = input(
+        "어떻게 할까요? (놀러가기: 내가 상대 마을 방문 / 놀러오기: 상대 플레이어를 내 마을로 초대): "
+    ).strip()
+
+    try:
+        sel = int(input("마을 번호를 입력하세요: ").strip())
+        if not (1 <= sel <= len(other_villages)):
+            print("올바른 번호를 입력해주세요.")
+            return
+    except ValueError:
+        print("숫자로 입력해주세요.")
+        return
+
+    _, target_data, target_path = other_villages[sel - 1]
+    target_village = target_data.get("village_name", "상대 마을")
+    guest_name = target_data.get("player_name", "방문객")
+
+    if mode == "놀러가기":
+        # 내 방문객(플레이어) 정보만 상대 마을 데이터의 visitors에 추가 (상대 마을 원본 상태 유지)
+        visitors = target_data.setdefault("visitors", [])
+        if game_state["player_name"] not in visitors:
+            visitors.append(game_state["player_name"])
+        with open(target_path, "w", encoding="utf-8") as f:
+            json.dump(target_data, f, ensure_ascii=False, indent=2)
+
+        game_state["visiting_village"] = target_village
+        print(
+            f"\n🧳 [{game_state['player_name']}]님이 [{target_village}] 마을에 방문객으로 놀러 갔습니다! (상대 마을 데이터는 안전하게 보존됨)"
+        )
+
+    elif mode == "놀러오기":
+        # 상대 플레이어(방문객) 이름만 내 마을 visitors에 등록
+        if guest_name not in game_state["visitors"]:
+            game_state["visitors"].append(guest_name)
+        print(
+            f"\n👋 [{target_village}] 마을의 [{guest_name}]님이 방문객으로 [{game_state['village_name']}] 마을에 놀러 왔습니다!"
+        )
+    else:
+        print("'놀러가기' 또는 '놀러오기' 중 입력해주세요.")
+
+
 def init_game():
     """게임 시작 초기 세팅"""
     print("=" * 50)
@@ -164,10 +263,8 @@ def talk_activity():
     print(f"\n누구와 대화를 하고 싶나요? ({current_villagers} / 무파니)")
     target = input("이름 입력: ").strip()
 
-    # 무파니 선택 시 (일요일 오전 = time_index 12)
     if target == "무파니":
         if game_state["time_index"] == 12:
-            # 일요일 오전에 새 주 무파니 방문 시 이전 주에 남은 무가 있다면 부패 처리
             check_turnip_rot_on_week_rollover()
 
             today_price = random.randint(90, 110)
@@ -190,7 +287,6 @@ def talk_activity():
                         if game_state["bells"] >= total_cost:
                             game_state["bells"] -= total_cost
                             game_state["turnip_count"] += qty
-                            # 12개 시점 무값 그래프 생성
                             game_state["turnip_prices"] = generate_turnip_graph(
                                 today_price
                             )
@@ -212,7 +308,6 @@ def talk_activity():
             )
         return
 
-    # 일반 주민 선택 시
     if target in game_state["villagers"]:
         personality = ALL_VILLAGERS[target]
         current_affinity = game_state["affinity"].get(target, "하")
@@ -263,7 +358,6 @@ def talk_activity():
                         f"💖 {target}: 우와, 정말 나 주는 거야?! 너무 고마워, 소중히 간직할게!"
                     )
 
-                    # 1,000벨 이상 선물 시 주민이 가구 또는 옷을 답례로 선물
                     if gift_price >= 1000:
                         return_gift = random.choice(HIGH_VALUE_RETURN_GIFTS)
                         game_state["inventory"].append(return_gift)
@@ -471,13 +565,11 @@ def repay_loan_activity():
         game_state["loan"] -= pay
         print(f"💸 {pay}벨을 상환했습니다! 남은 대출금: {game_state['loan']}벨")
 
-        # 대출 1/4 이상 상환 체크 (잔여 대출 750,000벨 이하)
         if game_state["loan"] <= 750000 and not game_state["quarter_reward_given"]:
             game_state["quarter_reward_given"] = True
             print("\n🎊 축하합니다! 대출금의 1/4을 상환하여 마을이 발전했습니다!")
             add_random_villagers(3)
 
-        # 대출 전액 상환 체크 (잔여 대출 0벨)
         if game_state["loan"] == 0 and not game_state["full_reward_given"]:
             game_state["full_reward_given"] = True
             print("\n🏆 대단합니다! 모든 대출금을 완납하셨습니다!")
@@ -495,13 +587,25 @@ def main():
 
     while True:
         print("\n" + "-" * 50)
+        visit_info = (
+            f" | ✈️ 방문 중: {game_state['visiting_village']}"
+            if game_state.get("visiting_village")
+            else ""
+        )
+        visitor_info = (
+            f" | 👋 방문객: {', '.join(game_state['visitors'])}"
+            if game_state.get("visitors")
+            else ""
+        )
         print(
-            f"🕒 시간: {get_current_time_str()} | 💰 벨: {game_state['bells']}벨 | 🏦 대출잔액: {game_state['loan']}벨"
+            f"🕒 시간: {get_current_time_str()} | 💰 벨: {game_state['bells']}벨 | 🏦 대출잔액: {game_state['loan']}벨{visit_info}{visitor_info}"
         )
         print(
             f"🎒 인벤토리: {game_state['inventory']} (보유 무: {game_state['turnip_count']}개)"
         )
-        print("[선택 가능 활동: 대화 / 채집 / 너굴상점 / 대출상환 / 저장하기 / 종료]")
+        print(
+            "[선택 가능 활동: 대화 / 채집 / 너굴상점 / 대출상환 / 놀러가기 / 저장하기 / 종료]"
+        )
 
         activity = input("이제 어떤 활동을 즐기고 싶어?: ").strip()
 
@@ -513,16 +617,19 @@ def main():
             nook_shop_activity()
         elif activity == "대출상환":
             repay_loan_activity()
+        elif activity == "놀러가기":
+            visit_activity()
         elif activity == "저장하기":
             advance_time()
         elif activity == "종료":
+            save_village_folder()
             print(
                 f"\n👋 [{game_state['village_name']}] 마을에서의 힐링 라이프를 종료합니다. 안녕히 가세요!"
             )
             break
         else:
             print(
-                "안내된 활동(대화, 채집, 너굴상점, 대출상환, 저장하기, 종료) 중에서 입력해주세요."
+                "안내된 활동(대화, 채집, 너굴상점, 대출상환, 놀러가기, 저장하기, 종료) 중에서 입력해주세요."
             )
 
 
