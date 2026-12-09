@@ -45,6 +45,9 @@ game_state = {
     "week_count": 1,  # 경과 주차
     "visitors": [],  # 우리 마을에 놀러 온 방문객 이름 목록
     "visiting_village": None,  # 현재 다른 마을에 놀러 간 상태라면 대상 마을 이름
+    "visitors": [],  # 우리 마을에 놀러 온 방문객 이름 목록
+    "visiting_village": None,  # 현재 다른 마을에 놀러 간 상태라면 대상 마을 이름
+    "guestbook": [],  # 우리 마을에 남겨진 방명록 목록
 }
 
 # ==========================================
@@ -172,8 +175,40 @@ def list_saved_villages():
     return villages
 
 
+def talk_to_other_villager(target_data):
+    """놀러 간 상대 마을의 주민들과 대화하기 (원본 친밀도는 변경하지 않음)"""
+    other_villagers = target_data.get("villagers", [])
+    target_village = target_data.get("village_name", "상대 마을")
+
+    if not other_villagers:
+        print(f"[{target_village}] 마을에는 아직 주민이 없습니다.")
+        return
+
+    print(f"\n🐾 [{target_village}] 마을의 주민 목록: {', '.join(other_villagers)}")
+    target = input("누구와 대화할까요?: ").strip()
+
+    if target not in other_villagers:
+        print("해당 마을에 없는 주민입니다.")
+        return
+
+    personality = ALL_VILLAGERS.get(target, "친절함")
+    extra_line = random.choice(EXTRA_DIALOGUES[personality])
+    print(f"\n💬 {target} ({target_village} 주민): {GREETINGS[personality]}")
+    print(f'💬 {target}: "{extra_line}"')
+
+    msg = input(f"{game_state['player_name']}님이 할 말을 입력하세요: ").strip()
+    if not msg:
+        msg = "놀러 왔어! 반가워~"
+    print(f'🗣️ {game_state["player_name"]}: "{msg}"')
+
+    reply_template = TALK_REPLIES.get(
+        personality, '"{msg}"라고 했구나! 놀러 와줘서 고마워~'
+    )
+    print(f"💬 {target}: " + reply_template.format(msg=msg))
+
+
 def visit_activity():
-    """다른 마을로 놀러가기 또는 다른 마을 플레이어를 내 마을로 놀러오게 하기"""
+    """다른 마을로 놀러가기(방명록 남기기, 상대 마을 주민 대화) 및 놀러오기"""
     saved = list_saved_villages()
     other_villages = [
         (folder, data, path)
@@ -183,7 +218,7 @@ def visit_activity():
 
     if not other_villages:
         print(
-            "\n✈️ 아직 함께 연결된 다른 마을 저장 폴더가 없습니다! (다른 사람의 마을 폴더를 saves/ 아래에 넣고 종료해 보세요.)"
+            "\n✈️ 아직 함께 연결된 다른 마을 저장 폴더가 없습니다! (다른 사람의 마을 폴더를 saves/ 아래에 넣어 보세요.)"
         )
         return
 
@@ -191,7 +226,8 @@ def visit_activity():
     for idx, (_, data, _) in enumerate(other_villages, start=1):
         v_name = data.get("village_name", "이름없음")
         p_name = data.get("player_name", "대표")
-        print(f"{idx}. [{v_name}] 마을 (대표: {p_name})")
+        gb_count = len(data.get("guestbook", []))
+        print(f"{idx}. [{v_name}] 마을 (대표: {p_name} | 방명록 {gb_count}개)")
 
     mode = input(
         "어떻게 할까요? (놀러가기: 내가 상대 마을 방문 / 놀러오기: 상대 플레이어를 내 마을로 초대): "
@@ -211,20 +247,54 @@ def visit_activity():
     guest_name = target_data.get("player_name", "방문객")
 
     if mode == "놀러가기":
-        # 내 방문객(플레이어) 정보만 상대 마을 데이터의 visitors에 추가 (상대 마을 원본 상태 유지)
+        # 1. 방문객 목록에 내 이름 추가
         visitors = target_data.setdefault("visitors", [])
         if game_state["player_name"] not in visitors:
             visitors.append(game_state["player_name"])
-        with open(target_path, "w", encoding="utf-8") as f:
-            json.dump(target_data, f, ensure_ascii=False, indent=2)
 
         game_state["visiting_village"] = target_village
         print(
-            f"\n🧳 [{game_state['player_name']}]님이 [{target_village}] 마을에 방문객으로 놀러 갔습니다! (상대 마을 데이터는 안전하게 보존됨)"
+            f"\n🧳 [{game_state['player_name']}]님이 [{target_village}] 마을에 도착했습니다!"
         )
 
+        # 2. 상대 마을에서 방명록 남기기 & 주민 대화 루프
+        while True:
+            print(f"\n--- 🏡 [{target_village}] 마을 방문 중 ---")
+            print("[방문 활동: 방명록 / 주민대화 / 방명록보기 / 돌아가기]")
+            sub_action = input("무엇을 할까요?: ").strip()
+
+            if sub_action == "방명록":
+                memo = input("남길 방명록 한마디를 입력하세요: ").strip()
+                if memo:
+                    entry = f"[{get_current_time_str()}] {game_state['player_name']}: {memo}"
+                    target_data.setdefault("guestbook", []).append(entry)
+                    print(f"📝 [{target_village}] 마을 방명록에 글을 남겼습니다!")
+                else:
+                    print("내용이 비어 있어 등록하지 않았습니다.")
+
+            elif sub_action == "방명록보기":
+                entries = target_data.get("guestbook", [])
+                if not entries:
+                    print("📭 아직 작성된 방명록이 없습니다.")
+                else:
+                    print(f"\n📖 [{target_village}] 마을 방명록")
+                    for line in entries:
+                        print(f"  - {line}")
+
+            elif sub_action == "주민대화":
+                talk_to_other_villager(target_data)
+
+            elif sub_action == "돌아가기":
+                # 상대 마을 JSON에 방문객 및 방명록 변경사항 저장
+                with open(target_path, "w", encoding="utf-8") as f:
+                    json.dump(target_data, f, ensure_ascii=False, indent=2)
+                game_state["visiting_village"] = None
+                print(f"🏠 [{game_state['village_name']}] 마을로 무사히 돌아왔습니다!")
+                break
+            else:
+                print("방명록, 주민대화, 방명록보기, 돌아가기 중에서 입력해주세요.")
+
     elif mode == "놀러오기":
-        # 상대 플레이어(방문객) 이름만 내 마을 visitors에 등록
         if guest_name not in game_state["visitors"]:
             game_state["visitors"].append(guest_name)
         print(
