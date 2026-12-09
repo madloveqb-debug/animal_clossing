@@ -1,7 +1,7 @@
 {
   "village_name": "전주",
   "player_name": "김영수",
-  "bells": 686730,
+  "bells": 676730,
   "loan": 0,
   "quarter_reward_given": true,
   "full_reward_given": true,
@@ -41,7 +41,9 @@
     "나탈리": "하",
     "유니오": "하"
   },
-  "inventory": [],
+  "inventory": [
+    "왕관"
+  ],
   "turnip_count": 0,
   "turnip_prices": [],
   "time_index": 0,
