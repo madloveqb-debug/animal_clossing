@@ -1,0 +1,37 @@
+{
+  "village_name": "먼작귀",
+  "player_name": "은정",
+  "bells": 169590,
+  "loan": 750000,
+  "quarter_reward_given": true,
+  "full_reward_given": false,
+  "villagers": [
+    "피어스",
+    "안카",
+    "브루스",
+    "찰리",
+    "탕고"
+  ],
+  "talk_counts": {
+    "피어스": 0,
+    "안카": 1,
+    "브루스": 1,
+    "찰리": 0,
+    "탕고": 0
+  },
+  "affinity": {
+    "피어스": "하",
+    "안카": "하",
+    "브루스": "하",
+    "찰리": "하",
+    "탕고": "하"
+  },
+  "inventory": [],
+  "turnip_count": 0,
+  "turnip_prices": [],
+  "time_index": 0,
+  "week_count": 1,
+  "visitors": [],
+  "visiting_village": null,
+  "guestbook": []
+}
