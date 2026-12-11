@@ -47,7 +47,9 @@ game_state = {
     "visiting_village": None,  # 현재 다른 마을에 놀러 간 상태라면 대상 마을 이름
     "visitors": [],  # 우리 마을에 놀러 온 방문객 이름 목록
     "visiting_village": None,  # 현재 다른 마을에 놀러 간 상태라면 대상 마을 이름
-    "guestbook": [],  # 우리 마을에 남겨진 방명록 목록
+    "guestbook": [],  # 우리 마을에 남겨진 방명록 목록"week": 1,  # 현재 주차
+    "week_count": 1, # 현재 주차(기존 코드의 week_count와 맞춤)
+    "last_move_week": 0,  # 마지막으로 이사 이벤트가 발생한 주차
 }
 
 # ==========================================
@@ -58,7 +60,7 @@ game_state = {
 def get_current_time_str():
     """현재 주차, 요일, 오전/오후를 문자열로 반환"""
     day = DAYS[game_state["time_index"] // 2]
-    period = TIMES[game_state["time_index"] % 2]
+    period = TIMES[game_state["week_count"] % 2]
     return f"{game_state['week_count']}주차 {day} {period}"
 
 
@@ -99,6 +101,7 @@ def advance_time():
 
     if prev_index == 13 and next_index == 0:
         game_state["week_count"] += 1
+        check_weekly_move_event()
 
     game_state["time_index"] = next_index
     print(
@@ -137,6 +140,63 @@ def add_random_villagers(count):
     print(
         f"\n🎉 새로운 주민이 왔습니다! [{', '.join(new_comers)}] 주민이 이사를 왔어요!"
     )
+    
+def say_goodbye_to_villager(villager_name):
+    """이사 떠나는 주민의 작별 인사 출력"""
+    personality = ALL_VILLAGERS.get(villager_name, "친절함")
+    extra_line = random.choice(EXTRA_DIALOGUES.get(personality, ["그동안 정말 고마웠어!"]))
+    print(f"\n🧳 {villager_name}: 대표님, 그동안 함께한 시간 정말 소중했어요.")
+    print(f'💬 {villager_name}: "{extra_line}"')
+    print(f"👋 {villager_name}님이 따뜻한 작별 인사를 남기고 다른 마을로 떠났습니다.")
+
+
+def check_weekly_move_event():
+    """주 1회 랜덤 주민이 이사를 문의하고, '응' 선택 시 작별 후 새 주민이 이사 옴"""
+    current_week = game_state.get("week", 1)
+    if game_state.get("last_move_week", 0) >= current_week:
+        return
+
+    villagers = game_state.get("villagers", [])
+    if not villagers:
+        return
+
+    # 이번 주 이사 이벤트를 한 번 체크한 것으로 기록
+    game_state["last_move_week"] = current_week
+
+    moving_villager = random.choice(villagers)
+    print(f"\n📦 [{current_week}주차 이사 소식] {moving_villager}님이 다가와 조심스럽게 말을 겁니다.")
+    print(f'💬 {moving_villager}: "저기... 새로운 곳에서도 새로운 경험을 해보고 싶은데, 이사가도 될까요?"')
+
+    while True:
+        choice = input("이사를 허락할까요? (응 / 아니): ").strip()
+        if choice in ("응", "아니"):
+            break
+        print("'응' 또는 '아니' 중에서 입력해주세요.")
+
+    if choice == "응":
+        say_goodbye_to_villager(moving_villager)
+        game_state["villagers"].remove(moving_villager)
+        game_state.get("affinity", {}).pop(moving_villager, None)
+
+        # 기존 주민 및 방금 떠난 주민과 겹치지 않는 새 주민 뽑기
+        available_new = [
+            name for name in ALL_VILLAGERS.keys()
+            if name not in game_state["villagers"] and name != moving_villager
+        ]
+        if available_new:
+            new_villager = random.choice(available_new)
+            game_state["villagers"].append(new_villager)
+            if "affinity" in game_state:
+                game_state["affinity"][new_villager] = 1
+            new_personality = ALL_VILLAGERS.get(new_villager, "친절함")
+            print(f"\n🏡 새로운 주민이 이사 왔습니다!")
+            print(f"✨ {new_villager} ({new_personality})님이 [{game_state['village_name']}] 마을에 새로 입주했어요!")
+            print(f"💬 {new_villager}: {GREETINGS.get(new_personality, '안녕! 잘 부탁해~')}")
+        else:
+            print("\n📌 새로 이사 올 수 있는 후보 주민이 남아 있지 않습니다.")
+    else:
+        print(f"\n💛 {moving_villager}: \"정말요? 대표님 곁에 더 머물러도 된다니 너무 기뻐요!\"")
+        print(f"🏡 {moving_villager}님이 [{game_state['village_name']}] 마을에 계속 남기로 했습니다.")
 
 
 def save_village_folder():

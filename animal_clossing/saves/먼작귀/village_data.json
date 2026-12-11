@@ -9,29 +9,31 @@
     "피어스",
     "안카",
     "브루스",
-    "찰리",
-    "탕고"
+    "탕고",
+    "강철"
   ],
   "talk_counts": {
     "피어스": 0,
     "안카": 1,
     "브루스": 1,
     "찰리": 0,
-    "탕고": 0
+    "탕고": 0,
+    "강철": 1
   },
   "affinity": {
     "피어스": "하",
     "안카": "하",
     "브루스": "하",
-    "찰리": "하",
-    "탕고": "하"
+    "탕고": "하",
+    "강철": 1
   },
   "inventory": [],
   "turnip_count": 0,
   "turnip_prices": [],
   "time_index": 0,
-  "week_count": 1,
+  "week_count": 2,
   "visitors": [],
   "visiting_village": null,
-  "guestbook": []
+  "guestbook": [],
+  "last_move_week": 1
 }

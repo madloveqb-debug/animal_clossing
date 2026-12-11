@@ -1,0 +1,51 @@
+{
+  "village_name": "전주대",
+  "player_name": "김류현",
+  "bells": 8870170,
+  "loan": 734800,
+  "quarter_reward_given": true,
+  "full_reward_given": false,
+  "villagers": [
+    "부르스",
+    "타이슨",
+    "라이오넬",
+    "번니",
+    "나나"
+  ],
+  "talk_counts": {
+    "부르스": 1,
+    "타이슨": 0,
+    "라이오넬": 0,
+    "번니": 0,
+    "프랭클린": 0
+  },
+  "affinity": {
+    "부르스": "하",
+    "타이슨": "하",
+    "라이오넬": "하",
+    "번니": "하",
+    "나나": 1
+  },
+  "inventory": [],
+  "turnip_count": 0,
+  "turnip_prices": [
+    196,
+    176,
+    211,
+    379,
+    549,
+    796,
+    835,
+    1210,
+    907,
+    1088,
+    816,
+    734
+  ],
+  "time_index": 7,
+  "week_count": 3,
+  "visitors": [],
+  "visiting_village": null,
+  "guestbook": [],
+  "last_move_week": 1
+}

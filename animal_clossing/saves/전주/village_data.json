@@ -49,8 +49,12 @@
   "time_index": 0,
   "week_count": 1,
   "visitors": [
-    "유상록"
+    "유상록",
+    "김류현"
   ],
   "visiting_village": null,
-  "guestbook": []
+  "guestbook": [
+    "[2주차 금요일 오전] 유상록: 안녕 영수야ㅋㅋ",
+    "[1주차 화요일 오후] 김류현: 안녕 영수야! 나는 류현이야. 반갑다 친구 ㅋ"
+  ]
 }
